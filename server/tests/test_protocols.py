@@ -1020,7 +1020,7 @@ def test_cdn_route_switch_recreates_xray_on_exit_network_and_rolls_back(host, mo
     geoip = tmp_path / 'geoip.dat'
     geoip.write_bytes(b'geo')
     profile = {'outbound': {'name': 'onixus', 'type': 'socks5',
-               'socks5': {'addr': '127.0.0.1:10810', 'username': 'u', 'password': 'p'}}}
+               'socks5': {'addr': '172.18.0.1:10810', 'username': 'u', 'password': 'p'}}}
     routed = json.dumps(cdn.routing_config('primary', {'primary': profile}, ['local(geoip:ru)', 'onixus(all)'],
                                            ['203.0.113.9'], geoip))
     cdn.apply_routing(routed)
@@ -1050,7 +1050,7 @@ def test_amnezia_route_switch_runs_router_on_exit_network_and_fails_closed(host,
     protocols.dispatch('protocols.install', {'component': 'amnezia', 'port': 47443}, None)
     assert amnezia.actual_exit() == 'direct'
     profile = {'outbound': {'name': 'onixus', 'type': 'socks5',
-               'socks5': {'addr': '127.0.0.1:10810', 'username': 'u', 'password': 'p'}}}
+               'socks5': {'addr': '172.18.0.1:10810', 'username': 'u', 'password': 'p'}}}
     routed = json.dumps(amnezia.routing_config('primary', {'primary': profile}, ['local(suffix:ru)', 'onixus(all)'],
                                                ['203.0.113.9']))
     host['calls'].clear()

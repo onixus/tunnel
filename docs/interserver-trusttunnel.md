@@ -43,7 +43,9 @@ The [bridge socket](../examples/systemd/tt-primary-bridge.socket) and
 explicit Docker gateway address to loopback. Adapt the gateway, subnet and
 interface to your Docker network, then allow only that source in the firewall.
 Pass the same SOCKS credentials to the exit profile and relay configuration.
-Do not expose this listener publicly.
+The exit profile must name the bridge address (`172.18.0.1:10810` on the
+default Docker network), not `127.0.0.1`: the console copies that address into
+the relay and does not rewrite it. Do not expose this listener publicly.
 
 ## Verification and limits
 

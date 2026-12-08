@@ -94,11 +94,10 @@ def _socks(profile, tag):
     host, port = socks['addr'].rsplit(':', 1)
     if ipaddress.ip_address(host).version != 4 or not 1 <= int(port) <= 65535:
         raise ValueError('Invalid SOCKS address')
+    # Address is taken from the exit profile as written. A host loopback listener is
+    # not reachable from the container; the profile must name the bridge socket
+    # (see examples/systemd/tt-primary-bridge.socket), not 127.0.0.1.
     outbound = {'type': 'socks', 'tag': tag, 'server': host, 'server_port': int(port), 'version': '5'}
-    if host == '127.0.0.1' and int(port) == 10810:
-        # Host tt-primary SOCKS, reached from the container via the docker bridge.
-        # TrustTunnel client refuses a non-loopback listener without credentials.
-        outbound['server'] = '172.18.0.1'
     if all(isinstance(socks.get(k), str) and socks[k] for k in ('username', 'password')):
         outbound.update(username=socks['username'], password=socks['password'])
     else:

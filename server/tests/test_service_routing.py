@@ -115,6 +115,37 @@ def test_unprepared_driver_rejected():
         make_plan(request(trusttunnel={'mode': 'follow'}), s)
 
 
+def test_nonstandard_live_route_stays_configurable(tmp_path, monkeypatch):
+    """A custom or drifted exit must not lock the UI; apply overwrites it."""
+    config = {'acl': {'inline': ['local(suffix:ru)', 'somewhere(all)']},
+              'outbounds': [{'name': 'local', 'type': 'direct'}]}
+    profiles = tmp_path / 'exits.json'
+    profiles.write_text(json.dumps({'primary': profile(), 'reserve': profile('reserve')}))
+    agent = SimpleNamespace(
+        module_switch=lambda: SimpleNamespace(get_config=lambda: yaml.safe_dump(config)),
+        EXITS=profiles, ORIGIN='https://vpn.example')
+    monkeypatch.setattr(sr, 'POLICY', tmp_path / 'policy.json')
+    monkeypatch.setattr(sr, 'TT_CONFIG', tmp_path / 'routing' / 'trusttunnel.json')
+    sr.TT_CONFIG.parent.mkdir()
+    monkeypatch.setattr(sr, 'TT_PROBE', tmp_path / 'probe')
+    sr.TT_PROBE.write_text('')
+    monkeypatch.setattr(sr, 'trusted', lambda path, executable=False: path == sr.TT_PROBE)
+    monkeypatch.setattr(sr, 'tt_status', lambda a: {'version': 1, 'actual_exit': 'custom'})
+    monkeypatch.setattr(sr, 'router_status', lambda name: {'actual_exit': 'custom', 'reason': ''})
+    monkeypatch.setattr(sr.ROUTERS['cdn'], 'current_routing', lambda: None)
+    monkeypatch.setattr(sr.ROUTERS['amnezia'], 'current_routing', lambda: None)
+    observed = sr.Runtime(agent).observe()
+    services = observed['services']
+    assert services['hysteria']['actual_exit'] == 'custom' and services['hysteria']['configurable']
+    assert services['hysteria']['reason'] == ''
+    assert services['trusttunnel']['actual_exit'] == 'custom' and services['trusttunnel']['configurable']
+    assert services['trusttunnel']['reason'] == ''
+    assert services['cdn']['configurable'] and services['amnezia']['configurable']
+    plan = make_plan({**request(trusttunnel={'mode': 'pinned', 'exit': 'reserve'}), 'revision': observed['revision']}, observed)
+    assert [(c['id'], c['before'], c['after']) for c in plan['changes']] == [
+        ('trusttunnel', 'custom', 'reserve')]
+
+
 class FakeRuntime:
     def __init__(self):
         self.s = state()
@@ -422,11 +453,13 @@ def test_exception_edit_triggers_trusttunnel_sync(tmp_path, monkeypatch):
     assert 'не синхронизированы' in message and 'secret' not in message
 
 
-def test_relay_reaches_loopback_trusttunnel_socks_through_bridge_with_credentials():
+def test_relay_uses_profile_socks_address_without_rewriting_loopback():
     p = profile()
-    p['outbound']['socks5']['addr'] = '127.0.0.1:10810'
+    p['outbound']['socks5']['addr'] = '172.18.0.1:10810'
     out = tt.relay_config(p)['outbounds'][0]
     assert (out['server'], out['server_port'], out['username']) == ('172.18.0.1', 10810, 'root-exit-user')
+    p['outbound']['socks5']['addr'] = '127.0.0.1:10810'
+    assert tt.relay_config(p)['outbounds'][0]['server'] == '127.0.0.1'
     p['outbound']['socks5']['password'] = ''
     with pytest.raises(ValueError):
         tt.relay_config(p)

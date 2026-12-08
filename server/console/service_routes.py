@@ -124,9 +124,9 @@ def router_status(name):
         reason = 'Контейнер не запущен; проверьте протокол в разделе «Протоколы»'
     elif not (shutil.which('nsenter') and shutil.which('curl')):
         reason = 'Для проверки выхода на сервере нужны nsenter и curl'
-    elif actual not in ('direct',) + EXITS:
-        reason = 'Нестандартная маршрутизация; требуется проверка оператора'
     else:
+        # A custom or drifted live route is still a legitimate UI target:
+        # apply overwrites it with the selected managed exit.
         reason = ''
     return {'actual_exit': actual, 'reason': reason}
 
@@ -153,15 +153,14 @@ class Runtime:
         saved_raw = text_or_none(POLICY)
         initial = initial_policy(actual)
         saved = validate_saved(json.loads(saved_raw), initial) if saved_raw else initial
-        h_ready = actual_h in ('primary', 'reserve', 'direct')
         tt_ready = tt.get('version') == 1 and trusted(TT_PROBE, True) and TT_CONFIG.parent.is_dir()
         has_direct = any(o.get('name') == 'local' and o.get('type') == 'direct' for o in config.get('outbounds', []))
         services = {
-            'hysteria': {'actual_exit': actual_h, 'configurable': h_ready,
-                         'reason': '' if h_ready else 'Нестандартный catch-all; требуется проверка оператора',
+            # A non-standard live catch-all is not a lock. The UI rewrite replaces only the last rule.
+            'hysteria': {'actual_exit': actual_h, 'configurable': True, 'reason': '',
                          'available_exits': [p for p in ('primary', 'reserve') if p in profiles] + (['direct'] if has_direct else [])},
-            'trusttunnel': {'actual_exit': actual['trusttunnel'], 'configurable': tt_ready and actual['trusttunnel'] in ('direct', 'primary', 'reserve'),
-                           'reason': ('Нестандартный маршрут TrustTunnel; требуется проверка оператора' if tt_ready and actual['trusttunnel'] not in ('direct', 'primary', 'reserve') else '') if tt_ready else 'Установите модуль маршрутизации TrustTunnel и нативную проверку подключения',
+            'trusttunnel': {'actual_exit': actual['trusttunnel'], 'configurable': tt_ready,
+                           'reason': '' if tt_ready else 'Установите модуль маршрутизации TrustTunnel и нативную проверку подключения',
                            'available_exits': ['direct'] + ([p for p in ('primary', 'reserve') if p in profiles] if tt_ready else [])},
             **{name: {'actual_exit': r['actual_exit'], 'configurable': not r['reason'], 'reason': r['reason'],
                       'available_exits': ['direct'] + [p for p in ('primary', 'reserve') if p in profiles]}
