@@ -22,11 +22,11 @@ Docker base `python:3.12-slim` и транзитивные Python-зависим
 
 Один образ содержит и портал, и консоль. Портал стартует командой образа и владеет endpoint. Консоль — второй процесс того же образа: `uvicorn routing_app:app --host 0.0.0.0 --port 8000`. Платформа `linux/amd64`. Публикация не заменяет работающие контейнеры.
 
-Опубликовано 24.11.2026 из `980b5e5` (`main`). Предыдущие теги `ad8f3fc` и `d18aac6` остаются в реестре и не подменяются. С 23.11.2026 пакет публичный: анонимный pull отдаёт индекс и слои `linux/amd64`, учётка GitHub не нужна. Страница пакета — у репозитория. Установка этим образом — в [гайде](installation.md#установка-с-готовым-образом). Слои Python совпадают с `deploy/fresh-portal.Dockerfile`. `rtrust-codec` собран тем же Rust 1.98.1 и `cargo build --locked --release` кросс-компиляцией в `x86_64-unknown-linux-gnu`: на машине сборки `rustc` под QEMU падает. Публикация не заменяет работающие контейнеры.
+Опубликовано 08.12.2026 из `74cf2b9` (`fix/endpoint-udp-buffer`). Предыдущие теги `980b5e5`, `ad8f3fc` и `d18aac6` остаются в реестре и не подменяются. С 23.11.2026 пакет публичный: анонимный pull отдаёт индекс и слои `linux/amd64`, учётка GitHub не нужна. Страница пакета — у репозитория. Установка этим образом — в [гайде](installation.md#установка-с-готовым-образом). Слои Python совпадают с `deploy/fresh-portal.Dockerfile`. `rtrust-codec` собран тем же Rust 1.98.1 и `cargo build --locked --release` кросс-компиляцией в `x86_64-unknown-linux-gnu`: на машине сборки `rustc` под QEMU падает. Публикация не заменяет работающие контейнеры.
 
 | Образ | Тег | Digest |
 |---|---|---|
-| [ghcr.io/onixus/tunnel-fresh-portal](https://github.com/onixus/tunnel/pkgs/container/tunnel-fresh-portal) | `980b5e5` | `sha256:e42608ff62bee2d0955b684c2e664ad61445c735c9cacc72f7c00fd48bcb64c3` |
+| [ghcr.io/onixus/tunnel-fresh-portal](https://github.com/onixus/tunnel/pkgs/container/tunnel-fresh-portal) | `74cf2b9` | `sha256:ce1d5c4de12be59215e0e6009f931fbaab7ce3be0af45d1b5b59a054790ac381` |
 
 ## Технические первоисточники
 
