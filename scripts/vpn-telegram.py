@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 """Private allowlisted VPN operations bot. No arbitrary shell execution."""
-import datetime,json,os,secrets,sqlite3,subprocess,time,urllib.request,urllib.error
+import datetime,http.client,json,os,secrets,socket,sqlite3,subprocess,time,urllib.request,urllib.error
 from pathlib import Path
 CFG=Path('/etc/vpn-telegram/config.json')
 STATE=Path('/var/lib/vpn-telegram/state.json')
@@ -15,9 +15,45 @@ def command(args,timeout=15):
   r=subprocess.run(args,capture_output=True,text=True,timeout=timeout)
   return r.returncode,(r.stdout+r.stderr).strip()[:2500]
  except subprocess.TimeoutExpired:return 1,'Команда не завершилась вовремя.'
+def _recvall(sock,size):
+ buf=b''
+ while len(buf)<size:
+  chunk=sock.recv(size-len(buf))
+  if not chunk:raise OSError('short')
+  buf+=chunk
+ return buf
+def telegram_socket(timeout):
+ """api.telegram.org is blocked on this host. Use the primary SOCKS exit."""
+ path=Path('/etc/hysteria/exits.json')
+ if not path.is_file():return socket.create_connection(('api.telegram.org',443),timeout)
+ primary=json.loads(path.read_text())['primary']
+ if not primary.get('expected_host'):raise OSError('primary exit has no expected host')
+ creds=primary['outbound']['socks5'];host,port=creds['addr'].rsplit(':',1)
+ sock=socket.create_connection((host,int(port)),timeout);sock.settimeout(timeout)
+ sock.sendall(b'\x05\x01\x02')
+ if sock.recv(2)!=b'\x05\x02':raise OSError('socks')
+ user,password=creds['username'].encode(),creds['password'].encode()
+ sock.sendall(b'\x01'+bytes([len(user)])+user+bytes([len(password)])+password)
+ if sock.recv(2)!=b'\x01\x00':raise OSError('socks auth')
+ dest=b'api.telegram.org'
+ sock.sendall(b'\x05\x01\x00\x03'+bytes([len(dest)])+dest+(443).to_bytes(2,'big'))
+ hdr=_recvall(sock,4)
+ if hdr[1]!=0:raise OSError('socks connect')
+ if hdr[3]==1:_recvall(sock,6)
+ elif hdr[3]==3:
+  n=_recvall(sock,1)[0];_recvall(sock,n+2)
+ elif hdr[3]==4:_recvall(sock,18)
+ else:raise OSError('socks atyp')
+ return sock
+class _TGConn(http.client.HTTPSConnection):
+ def connect(self):
+  raw=telegram_socket(self.timeout)
+  self.sock=self._context.wrap_socket(raw,server_hostname='api.telegram.org')
+class _TGHandler(urllib.request.HTTPSHandler):
+ def https_open(self,req):return self.do_open(_TGConn,req)
 def api(method,data):
  req=urllib.request.Request('https://api.telegram.org/bot'+CONFIG['token']+'/'+method,data=json.dumps(data).encode(),headers={'Content-Type':'application/json'})
- with urllib.request.urlopen(req,timeout=40) as r:result=json.load(r)
+ with urllib.request.build_opener(_TGHandler).open(req,timeout=40) as r:result=json.load(r)
  if not result.get('ok'):raise RuntimeError('Telegram API rejected request')
  return result.get('result')
 def send(text,buttons=None):

@@ -434,6 +434,51 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     # No redirects: the bot token must never leave Telegram.
     def redirect_request(self,*args): return None
 
+def _recvall(sock, size):
+    buf = b''
+    while len(buf) < size:
+        chunk = sock.recv(size - len(buf))
+        if not chunk: raise OSError('short')
+        buf += chunk
+    return buf
+
+def telegram_socket(timeout):
+    """api.telegram.org is blocked here. Use the primary SOCKS exit."""
+    if not EXITS.is_file(): return socket.create_connection(('api.telegram.org', 443), timeout)
+    primary = json.loads(EXITS.read_text())['primary']
+    if not primary.get('expected_host'):
+        raise OSError('primary exit has no expected host')
+    creds = primary['outbound']['socks5']
+    host, port = creds['addr'].rsplit(':', 1)
+    sock = socket.create_connection((host, int(port)), timeout)
+    sock.settimeout(timeout)
+    sock.sendall(b'\x05\x01\x02')
+    if sock.recv(2) != b'\x05\x02': raise OSError('socks')
+    user, password = creds['username'].encode(), creds['password'].encode()
+    sock.sendall(b'\x01' + bytes([len(user)]) + user + bytes([len(password)]) + password)
+    if sock.recv(2) != b'\x01\x00': raise OSError('socks auth')
+    dest = b'api.telegram.org'
+    sock.sendall(b'\x05\x01\x00\x03' + bytes([len(dest)]) + dest + (443).to_bytes(2, 'big'))
+    hdr = _recvall(sock, 4)
+    if hdr[1] != 0: raise OSError('socks connect')
+    if hdr[3] == 1: _recvall(sock, 6)
+    elif hdr[3] == 3:
+        n = _recvall(sock, 1)[0]; _recvall(sock, n + 2)
+    elif hdr[3] == 4: _recvall(sock, 18)
+    else: raise OSError('socks atyp')
+    return sock
+
+class TelegramHTTPSConnection(http.client.HTTPSConnection):
+    def connect(self):
+        raw = telegram_socket(self.timeout)
+        self.sock = self._context.wrap_socket(raw, server_hostname='api.telegram.org')
+
+class TelegramHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req): return self.do_open(TelegramHTTPSConnection, req)
+
+def telegram_opener():
+    return urllib.request.build_opener(NoRedirect, TelegramHandler)
+
 def service_active(unit):
     """is-active exits non-zero when the unit is stopped. That is a state, not a failure."""
     try: completed=subprocess.run(['systemctl','is-active',unit],capture_output=True,text=True,timeout=15)
@@ -461,7 +506,7 @@ def configure_telegram(data):
     # getMe only authenticates the token in the path. Never let that URL reach an error string.
     req=urllib.request.Request('https://api.telegram.org/bot'+token+'/getMe',data=b'{}',headers={'Content-Type':'application/json'})
     try:
-        with urllib.request.build_opener(NoRedirect).open(req,timeout=15) as response: result=json.load(response)
+        with telegram_opener().open(req,timeout=15) as response: result=json.load(response)
     except urllib.error.HTTPError: raise Rejected('Telegram не подтвердил токен')
     except Exception: raise Rejected('Telegram недоступен. Повторите, когда api.telegram.org отвечает.')
     username=(result.get('result') or {}).get('username') if result.get('ok') else None
@@ -492,7 +537,7 @@ def configure_telegram(data):
 def telegram_call(method,body,content_type):
     cfg=json.loads(TG.read_text())
     req=urllib.request.Request('https://api.telegram.org/bot'+cfg['token']+'/'+method,data=body,headers={'Content-Type':content_type})
-    with urllib.request.build_opener(NoRedirect).open(req,timeout=30) as r: result=json.load(r)
+    with telegram_opener().open(req,timeout=30) as r: result=json.load(r)
     if not result.get('ok'): raise Rejected('Telegram отклонил сообщение')
     return {'message_id':result['result']['message_id']}
 
